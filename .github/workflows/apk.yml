@@ -126,6 +126,11 @@ jobs:
               }
           }
           X
+          # Depoda icon.png varsa logo olarak onu kullan
+          if [ -f icon.png ]; then
+            convert icon.png -resize '192x192^' -gravity center -extent 192x192 PNG32:$A/res/drawable/icon.png
+            rm $A/res/drawable/icon.xml
+          fi
       - name: APK derle
         run: gradle -p android assembleDebug
       - uses: actions/upload-artifact@v4
