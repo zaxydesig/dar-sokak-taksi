@@ -1,0 +1,139 @@
+name: APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Projeyi olustur
+        run: |
+          A=android/app/src/main
+          mkdir -p $A/assets $A/java/com/darsokak/taksi $A/res/drawable
+
+          # Oyunu ve three.js'i uygulamanin icine koy (internetsiz calisir)
+          cp Dar_Sokak_Taksi.html $A/assets/index.html
+          curl -fL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o $A/assets/three.min.js
+          sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' $A/assets/index.html
+
+          cat > android/settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+
+          cat > android/app/build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.darsokak.taksi'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.darsokak.taksi'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          X
+
+          cat > $A/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Dar Sokak Taksi" android:icon="@drawable/icon"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          X
+
+          cat > $A/res/drawable/icon.xml <<'X'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+              <path android:fillColor="#14202B" android:pathData="M0,0h48v48h-48z" />
+              <path android:fillColor="#F4B400" android:pathData="M20,11h8v5h-8z M13,17h22l4,9h3v10h-36v-10h3z" />
+              <path android:fillColor="#14202B" android:pathData="M15,19h18l3,7h-24z M11,30h6v3h-6z M31,30h6v3h-6z" />
+              <path android:fillColor="#000000" android:pathData="M10,36h7v4h-7z M31,36h7v4h-7z" />
+          </vector>
+          X
+
+          cat > $A/java/com/darsokak/taksi/MainActivity.java <<'X'
+          package com.darsokak.taksi;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setTextZoom(100);
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean focus) {
+                  super.onWindowFocusChanged(focus);
+                  if (focus) getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+              }
+
+              @Override
+              protected void onPause() {
+                  web.evaluateJavascript("try{AC&&AC.suspend()}catch(e){}", null);
+                  web.onPause();
+                  super.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+                  web.evaluateJavascript("try{sound()}catch(e){}", null);
+              }
+          }
+          X
+          # Depoda icon.png varsa logo olarak onu kullan
+          if [ -f icon.png ]; then
+            convert icon.png -resize '192x192^' -gravity center -extent 192x192 PNG32:$A/res/drawable/icon.png
+            rm $A/res/drawable/icon.xml
+          fi
+      - name: APK derle
+        run: gradle -p android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarSokakTaksi-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
